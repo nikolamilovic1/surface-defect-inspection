@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/nikolamilovic1/surface-defect-inspection/actions/workflows/tests.yml/badge.svg)](https://github.com/nikolamilovic1/surface-defect-inspection/actions/workflows/tests.yml)
 
-Segment defects on industrial surfaces, measure every defect in millimetres, and check the model against the inspectors' own labels. The same training script runs on a laptop or as an Amazon SageMaker job; the model is then exported, quantized to INT8 and benchmarked on edge hardware: the CPU, integrated GPU and NPU of an Intel Core Ultra laptop.
+Segment defects on industrial surfaces, measure every defect in millimetres, and check the model against the inspectors' own labels. The same training script runs on a laptop or as an Amazon SageMaker job; the model is then exported, quantized to INT8 and benchmarked on edge hardware: the CPU, integrated GPU and NPU of an Intel Core Ultra laptop, and, through Qualcomm AI Hub, two Dragonwing industrial boards and a Snapdragon phone.
 
 ## Results
 
@@ -55,7 +55,7 @@ flowchart LR
 2. **Model.** A U-Net with an ImageNet-pretrained ResNet-18 encoder, trained with Dice + focal loss, because defects are under 2% of the pixels. Half of every epoch is drawn from defective images. Images are padded, never resized, so a pixel keeps its physical size.
 3. **Measurement.** Each connected region of the predicted mask is one defect. Its area, length, width (minimum-area rectangle) and position are converted to millimetres with a calibration factor. The same code measures the inspectors' masks, so model and inspectors are compared in millimetres.
 4. **Comparison with the inspectors.** Pixel overlap (Dice, IoU), whether defective parts are told apart from good ones (AUROC, average precision), defects found, missed and falsely reported (matched at IoU ≥ 0.1), the error of each measurement, and agreement on a severity grade from the total defect area (Cohen's kappa), with 95% bootstrap intervals over test images. Every setting is chosen on the validation images before the test set is scored.
-5. **Edge.** ONNX with a fixed 1 x 3 x 672 x 256 input, post-training INT8 quantization calibrated on training images (half defective), and every runtime, device and precision scored on the full test set with the same metrics.
+5. **Edge.** ONNX with a fixed 1 x 3 x 672 x 256 input, post-training INT8 quantization calibrated on training images (half defective), and every runtime, device and precision scored with the same metrics: on the full test set on the laptop, on 40 test images on the Qualcomm devices.
 
 ## Edge benchmark
 
@@ -89,6 +89,31 @@ docker run --rm --user "$(id -u):$(id -g)" --device /dev/dri --device /dev/accel
     --group-add $(stat -c %g /dev/dri/renderD128) -v "$PWD/data:/app/data:ro" -v "$PWD/runs:/app/runs" sdi-edge \
     benchmark --onnx runs/unet-r18/model.onnx --int8 runs/unet-r18/model_int8.xml \
     --out runs/unet-r18/edge --runtimes openvino --devices GPU NPU --name intel-gpu-npu --min-peak 0.97
+```
+
+### On Qualcomm devices
+
+The same ONNX model on physical devices in [Qualcomm AI Hub](https://aihub.qualcomm.com): two Dragonwing industrial boards and a phone. AI Hub quantizes it to INT8 (calibrated on 64 training images, half with defects), compiles the float and the INT8 model for each device with TensorFlow Lite and runs both there. Latency is the median of 80 timed runs on the device. Accuracy is checked on 40 test images (20 with defects, 22 defects in all), the same on every device, against the local FP32 model on the same images:
+
+| Device (chip) | Model | Runs on | Latency p50 | Images/s | Masks vs local FP32 (Dice) | Defects found | Median length error |
+|---|---|---|---|---|---|---|---|
+| This laptop, ONNX Runtime | FP32 (reference) | CPU | | | | 21 of 22 | 0.60 mm |
+| Dragonwing RB3 Gen 2 (QCS6490) | Float | GPU, 54 of 56 layers | 87.0 ms | 11.5 | 0.999 | 21 of 22 | 0.60 mm |
+| Dragonwing RB3 Gen 2 (QCS6490) | INT8 | NPU, all layers | 10.1 ms | 98.9 | 0.990 | 21 of 22 | 0.55 mm |
+| Dragonwing IQ-9075 (QCS9075) | Float | NPU, all layers | 8.3 ms | 120 | 1.000 | 21 of 22 | 0.60 mm |
+| Dragonwing IQ-9075 (QCS9075) | INT8 | NPU, all layers | 1.8 ms | 552 | 0.989 | 21 of 22 | 0.55 mm |
+| Galaxy S24 (Snapdragon 8 Gen 3) | Float | NPU, all layers | 3.4 ms | 295 | 1.000 | 21 of 22 | 0.60 mm |
+| Galaxy S24 (Snapdragon 8 Gen 3) | INT8 | NPU, all layers | 1.2 ms | 861 | 0.989 | 21 of 22 | 0.55 mm |
+
+- The QCS6490's NPU has no FP16, so the float model falls back to the GPU at 87 ms. INT8 moves every layer to the NPU and is 8.6 times faster: on that board, quantization is what makes the NPU usable.
+- The QCS9075 and the Snapdragon 8 Gen 3 run the float model on the NPU in FP16, at 8.3 and 3.4 ms; INT8 brings that to 1.8 and 1.2 ms.
+- Every build finds the same 21 of the 22 defects with no false alarm. The float masks match the local model's almost exactly (Dice 0.999 to 1.000), the INT8 masks at 0.989 to 0.990. Forty images cannot show a cost as small as INT8's on the Intel NPU over the full test set (one more missed defect out of 119), so an INT8 build would still be scored on the full test set before it ships.
+
+```bash
+pip install qai-hub==0.61.0
+qai-hub configure --api_token <token>        # from your AI Hub account page
+python -m sdi.qualcomm --onnx runs/unet-r18/model.onnx --out runs/unet-r18/edge --min-peak 0.97 \
+    --devices "Dragonwing RB3 Gen 2 Vision Kit" "Dragonwing IQ-9075 EVK" "Samsung Galaxy S24 (Family)"
 ```
 
 ## Run it
