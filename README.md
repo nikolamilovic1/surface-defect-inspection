@@ -43,7 +43,7 @@ flowchart LR
     D["Images + inspectors'<br/>masks (KolektorSDD2)"] --> S3[("Amazon S3")]
     S3 --> T["SageMaker training job<br/>U-Net, ResNet-18<br/>Dice + focal loss"]
     T --> M[("model.pt<br/>in S3")]
-    M --> E["Evaluate against<br/>the inspectors"]
+    M --> E["Evaluate against<br/>the inspectors<br/>(SageMaker Processing)"]
     M --> X["Export ONNX<br/>quantize INT8 (NNCF)"]
     X --> I["Intel: CPU, iGPU, NPU<br/>(OpenVINO)"]
     X --> Q["Qualcomm devices<br/>(AI Hub)"]
@@ -160,7 +160,19 @@ python aws/train_sagemaker.py --bucket sagemaker-us-east-1-<account> \
 - Set a cost budget with email alerts before the first job.
 - `--local` runs the same job definition (code, command, `train` channel, model folder) through the SDK's local mode, in the CPU build of the same AWS image, and unpacks the result into `runs/sagemaker-local/`. It loads data in the main process, because Docker gives the container only 64 MB of shared memory.
 
-So far the job has run only in local mode: a new AWS account starts with a quota of 0 training instances, and AWS wants some billing history before it raises one.
+So far the training job has run only in local mode: a new AWS account starts with a quota of 0 training instances, in every region, and AWS wants some billing history before it raises one.
+
+### Evaluation as a Processing job
+
+Evaluation does run in the cloud, as a SageMaker Processing job, which is how an evaluation step runs in SageMaker Pipelines. Processing jobs have their own instance quotas, and a new account has some from the start (ml.t3). AWS's PyTorch container on an ml.t3.xlarge downloads the model, the code and the data from S3, chooses the operating point on the validation images, scores the test set and writes `test_metrics.json` back to S3.
+
+```bash
+python aws/evaluate_sagemaker.py --local --limit 32     # the same container and command, in Docker here
+python aws/evaluate_sagemaker.py --bucket sagemaker-us-east-1-<account> \
+    --role arn:aws:iam::<account>:role/SageMakerExecutionRole-sdi
+```
+
+The job took 18 minutes and reproduced the laptop's test metrics exactly: Dice 0.777, image AP 0.946, defect F1 0.819, median length error 0.69 mm, kappa 0.923.
 
 ## Project layout
 
@@ -177,7 +189,7 @@ sdi/
   qualcomm.py   the same model on Qualcomm devices through Qualcomm AI Hub
   hullcell.py   Hull cell panels: position in mm -> current density
 cpp/            the measurement in C++ (OpenCV, CMake), checked against sdi/measure.py
-aws/            SageMaker training job (also in local mode), quota requests, IAM role and S3 bucket setup
+aws/            SageMaker training job (also in local mode), evaluation as a Processing job, quota requests, IAM role and S3 bucket setup
 edge/           OpenVINO container with GPU and NPU drivers
 scripts/        data download, figures, README tables
 tests/          unit tests on synthetic data
