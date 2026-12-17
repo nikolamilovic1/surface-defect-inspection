@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# Data, checkpoints and run outputs (downloaded or generated)
+data/
+runs/
+*.onnx
+*.xml
+*.bin
+
+# Local settings
+.env
+.claude/
+
+# IDE and OS files
+.vscode/
+.idea/
+.DS_Store
