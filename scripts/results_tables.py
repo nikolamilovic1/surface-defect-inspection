@@ -61,14 +61,42 @@ def edge_table(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
+def layers(counts: dict[str, int]) -> str:
+    """{"NPU": 60} -> "NPU, all 60"; {"GPU": 58, "CPU": 2} -> "GPU 58, CPU 2"."""
+    if len(counts) == 1:
+        unit, n = next(iter(counts.items()))
+        return f"{unit}, all {n}"
+    return ", ".join(f"{unit} {n}" for unit, n in sorted(counts.items(), key=lambda item: -item[1]))
+
+
+def qualcomm_table(rows: list[dict]) -> str:
+    """Rows from sdi.qualcomm: latency on the device, and how closely its masks match the local FP32 model."""
+    lines = [
+        "| Device | Precision | Layers ran on | Latency p50 (ms) | Images/s | Masks vs local FP32 (Dice) | Defects P / R |",
+        "|---|---|---|---|---|---|---|",
+    ]
+    for r in rows:
+        if "error" in r:
+            lines.append(f"| {r['device']} | {r['precision']} | failed: {r['error'][:60]} | | | | |")
+        elif "p50_ms" not in r:  # the local reference: the same images on this machine
+            lines.append(f"| {r['device']} | {r['precision']} | | | | 1.000 | {r['defect_precision']:.2f} / {r['defect_recall']:.2f} |")
+        else:
+            lines.append(
+                f"| {r['device']} | {r['precision']} | {layers(r['compute_units'])} | {r['p50_ms']:.1f} | {r['images_per_s']:.0f} "
+                f"| {r['agreement_with_fp32']:.3f} | {r['defect_precision']:.2f} / {r['defect_recall']:.2f} |"
+            )
+    return "\n".join(lines)
+
+
 def main(argv=None) -> None:
     run = Path((argv or sys.argv[1:])[0])
     test = run / "test_metrics.json"
     if test.exists():
         print(test_table(json.loads(test.read_text())), end="\n\n")
     for path in sorted((run / "edge").glob("*.json")):
+        rows = json.loads(path.read_text())
         print(f"<!-- {path.name} -->")
-        print(edge_table(json.loads(path.read_text())), end="\n\n")
+        print(qualcomm_table(rows) if path.name == "qualcomm.json" else edge_table(rows), end="\n\n")
 
 
 if __name__ == "__main__":

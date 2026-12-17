@@ -1,7 +1,7 @@
 import numpy as np
 
 from sdi.data import load_pair
-from sdi.qualcomm import agreement, compute_units, stratified_test_sample, to_results
+from sdi.qualcomm import agreement, compute_units, latency, stratified_test_sample, to_results
 
 
 def test_sample_is_stratified_and_repeatable(tiny_dataset):
@@ -31,3 +31,11 @@ def test_agreement_and_compute_units():
     assert agreement([(b * 0, mask)], [(b * 0, mask)]) == 1.0
     profile = {"execution_detail": [{"compute_unit": "NPU"}, {"compute_unit": "NPU"}, {"compute_unit": "CPU"}]}
     assert compute_units(profile) == {"NPU": 2, "CPU": 1}
+
+
+def test_latency_is_the_median_of_the_timed_runs():
+    summary = {"estimated_inference_time": 9000, "all_inference_times": [10000, 12000, 11000, 30000]}
+    timing = latency({"execution_summary": summary})
+    assert (timing["p50_ms"], timing["p95_ms"], timing["timed_runs"]) == (11.5, 27.3, 4)
+    assert timing["ai_hub_estimate_ms"] == 9.0
+    assert latency({"execution_summary": {"estimated_inference_time": 9000}})["p50_ms"] == 9.0
