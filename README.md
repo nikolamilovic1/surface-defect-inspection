@@ -111,8 +111,11 @@ The same training script runs unchanged as a SageMaker training job, in AWS's Py
 
 ```bash
 pip install -r requirements-aws.txt
+# Test the job first, in Docker on this machine (SageMaker local mode): no AWS account, no cost
+python aws/train_sagemaker.py --local --epochs 1 --epoch-size 16 --limit 64
+
 aws login                  # AWS CLI 2.32+: short-term credentials from a console sign-in, no access keys on disk
-aws/request_quotas.sh      # new accounts start at 0 training instances; approval takes minutes to days
+aws/request_quotas.sh      # new accounts start at 0 training instances; AWS reviews each request
 aws/setup.sh               # once: the job's IAM role and an S3 bucket; prints the launch command
 python aws/train_sagemaker.py --bucket sagemaker-us-east-1-<account> \
     --role arn:aws:iam::<account>:role/SageMakerExecutionRole-sdi
@@ -123,6 +126,9 @@ python aws/train_sagemaker.py --bucket sagemaker-us-east-1-<account> \
 - The job trains, then scores the test split; SageMaker stores `model.pt` and `test_metrics.json` in S3, and the script downloads them to `runs/sagemaker/`.
 - The role uses AWS's managed `AmazonSageMakerFullAccess` policy, which allows object access only in buckets with "sagemaker" in the name; a production setup would narrow it to one bucket.
 - Set a cost budget with email alerts before the first job.
+- `--local` runs the same job definition (code, command, `train` channel, model folder) through the SDK's local mode, in the CPU build of the same AWS image, and unpacks the result into `runs/sagemaker-local/`. It loads data in the main process, because Docker gives the container only 64 MB of shared memory.
+
+So far the job has run only in local mode: a new AWS account starts with a quota of 0 training instances, and AWS wants some billing history before it raises one.
 
 ## Project layout
 
@@ -138,7 +144,7 @@ sdi/
   edge.py       ONNX export, INT8 quantization, edge benchmark
   qualcomm.py   the same model on Qualcomm devices through Qualcomm AI Hub
   hullcell.py   Hull cell panels: position in mm -> current density
-aws/            SageMaker training job, quota requests, IAM role and S3 bucket setup
+aws/            SageMaker training job (also in local mode), quota requests, IAM role and S3 bucket setup
 edge/           OpenVINO container with GPU and NPU drivers
 scripts/        data download, figures, README tables
 tests/          unit tests on synthetic data
