@@ -53,7 +53,7 @@ flowchart LR
 
 1. **Data.** [KolektorSDD2](https://www.vicos.si/resources/kolektorsdd2/): 3,335 images of real production parts from Kolektor Group, with defect masks drawn by the manufacturer's inspectors. 356 images have defects, which cover a median 1.6% of their image. The official test split stays the test set; 15% of the official training split, stratified, is the validation set. No test image is a copy or near-copy of a training image (checked with file hashes and thumbnail correlation).
 2. **Model.** A U-Net with an ImageNet-pretrained ResNet-18 encoder, trained with Dice + focal loss, because defects are under 2% of the pixels. Half of every epoch is drawn from defective images. Images are padded, never resized, so a pixel keeps its physical size.
-3. **Measurement.** Each connected region of the predicted mask is one defect. Its area, length, width (minimum-area rectangle) and position are converted to millimetres with a calibration factor. The same code measures the inspectors' masks, so model and inspectors are compared in millimetres.
+3. **Measurement.** Each connected region of the predicted mask is one defect. Its area, length, width (minimum-area rectangle) and position are converted to millimetres with a calibration factor. The same code measures the inspectors' masks, so model and inspectors are compared in millimetres. A C++ version (`cpp/`, OpenCV) gives the same numbers; a test builds it and checks that on every push.
 4. **Comparison with the inspectors.** Pixel overlap (Dice, IoU), whether defective parts are told apart from good ones (AUROC, average precision), defects found, missed and falsely reported (matched at IoU ≥ 0.1), the error of each measurement, and agreement on a severity grade from the total defect area (Cohen's kappa), with 95% bootstrap intervals over test images. Every setting is chosen on the validation images before the test set is scored.
 5. **Edge.** ONNX with a fixed 1 x 3 x 672 x 256 input, post-training INT8 quantization calibrated on training images (half defective), and every runtime, device and precision scored with the same metrics: on the full test set on the laptop, on 40 test images on the Qualcomm devices.
 
@@ -130,6 +130,13 @@ python -m sdi.train --out runs/unet-r18      # about 1.5 h on a laptop CPU
 python -m sdi.evaluate --checkpoint runs/unet-r18/model.pt
 ```
 
+The measurement in C++ needs a compiler, CMake and OpenCV's development files (`apt install g++ cmake libopencv-dev`):
+
+```bash
+cmake -S cpp -B cpp/build && cmake --build cpp/build
+cpp/build/measure_defects data/KolektorSDD2/test/20042_GT.png 0.1   # one CSV row per defect, largest first
+```
+
 ## On Amazon SageMaker
 
 The same training script runs unchanged as a SageMaker training job, in AWS's PyTorch training container on a GPU instance.
@@ -169,6 +176,7 @@ sdi/
   edge.py       ONNX export, INT8 quantization, edge benchmark
   qualcomm.py   the same model on Qualcomm devices through Qualcomm AI Hub
   hullcell.py   Hull cell panels: position in mm -> current density
+cpp/            the measurement in C++ (OpenCV, CMake), checked against sdi/measure.py
 aws/            SageMaker training job (also in local mode), quota requests, IAM role and S3 bucket setup
 edge/           OpenVINO container with GPU and NPU drivers
 scripts/        data download, figures, README tables

@@ -11,6 +11,9 @@ runs/
 *.xml
 *.bin
 
+# C++ build
+cpp/build/
+
 # Local settings
 .env
 .claude/

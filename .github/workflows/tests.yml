@@ -18,5 +18,9 @@ jobs:
         run: pip install torch==2.15.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
+      - name: Install a C++ compiler, CMake and OpenCV (for the C++ measurement test)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends g++ cmake libopencv-dev
       - name: Run tests
         run: pytest -q
+        env:
+          REQUIRE_CPP: "1"  # fail, not skip, if the C++ measurement cannot be built
