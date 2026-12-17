@@ -1,0 +1,3 @@
+# Launching the SageMaker training job (aws/train_sagemaker.py); not needed for local training.
+sagemaker==3.32.0
+boto3[crt]==1.45.1  # crt: lets boto3 use `aws login` credentials
