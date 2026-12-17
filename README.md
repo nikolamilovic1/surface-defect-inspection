@@ -152,6 +152,8 @@ tests/          unit tests on synthetic data
 - The validation split has 37 defective images, so the operating point rests on about 40 defects.
 - The way the operating point is chosen was revised after a first look at the test results: the first version picked a single threshold by pixel Dice, which turned out to be flat between 0.1 and 0.9 on validation. The final cut-off is still set on validation images only.
 
-## Data license
+## License
+
+The code is under the [MIT license](LICENSE).
 
 KolektorSDD2 is © Kolektor Group / ViCoS, University of Ljubljana, licensed under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). This repository contains no dataset files; `scripts/download_data.sh` fetches them from the authors. The figure `docs/examples.png` shows five test images with outlines drawn on them and is shared under the same license.
